@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameLoot - Canlı Fiyat Takibi</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .hero-bg {
+            background: linear-gradient(to bottom, rgba(17, 24, 39, 0.9), #111827), 
+                        url('https://images.unsplash.com/photo-1538481199705-c710c4e965fc?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80');
+            background-size: cover; background-position: center;
+        }
+        .hidden-section { display: none !important; }
+        /* Loading Spinner */
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #10b981; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex flex-col">
+
+    <div id="loading-overlay" class="fixed inset-0 bg-gray-900/80 z-[70] hidden-section flex justify-center items-center backdrop-blur-sm">
+        <div class="loader"></div>
+    </div>
+
+    <div id="toast-container" class="fixed top-20 right-5 z-[60] flex flex-col gap-3"></div>
+
+    <nav class="border-b border-gray-800 bg-gray-900/95 backdrop-blur fixed w-full z-50">
+        <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2 cursor-pointer" onclick="switchView('home')">
+                <i class="fa-solid fa-gamepad text-green-500 text-2xl"></i>
+                <span class="text-2xl font-bold tracking-tighter">Game<span class="text-green-500">Loot</span></span>
+            </div>
+            
+            <div class="flex items-center gap-4">
+                <button onclick="switchView('wishlist')" class="relative text-gray-400 hover:text-red-500 transition">
+                    <i class="fa-solid fa-heart text-xl"></i>
+                    <span id="wishlist-count" class="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full hidden">0</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <div id="home-view" class="pt-16 flex-grow">
+        <div class="hero-bg h-[450px] flex flex-col justify-center items-center text-center px-4">
+            <h1 class="text-4xl md:text-6xl font-extrabold mb-4 tracking-tight text-white">
+                Dünya Çapında <span class="text-transparent bg-clip-text bg-gradient-to-r from-green-400 to-emerald-600">Fiyat Avcısı.</span>
+            </h1>
+            <p class="text-gray-400 mb-8 max-w-2xl">Steam, Epic, Humble Bundle ve 20+ mağazanın canlı verilerini anlık tarıyoruz.</p>
+            
+            <div class="w-full max-w-2xl relative">
+                <input type="text" id="searchInput" 
+                    class="block w-full pl-6 pr-32 py-5 rounded-2xl bg-gray-800/90 border border-gray-700 text-white placeholder-gray-400 focus:ring-2 focus:ring-green-500 outline-none shadow-2xl text-lg" 
+                    placeholder="Oyun ara (Örn: Batman, Lego, Star Wars)...">
+                <button onclick="searchGames()" class="absolute right-2 top-2 bottom-2 bg-green-600 hover:bg-green-500 text-white font-bold px-8 rounded-xl transition">
+                    BUL
+                </button>
+            </div>
+            <p class="mt-3 text-xs text-gray-500">API Kaynağı: CheapShark (Fiyatlar USD bazlıdır)</p>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 py-12">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-globe text-blue-500"></i> Arama Sonuçları</h2>
+                <span id="result-count" class="text-gray-400 text-sm"></span>
+            </div>
+            
+            <div id="games-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div class="col-span-full text-center py-12 text-gray-500">
+                    <i class="fa-solid fa-magnifying-glass-arrow-right text-4xl mb-4 opacity-50"></i>
+                    <p>Yukarıdan bir oyun arayarak başlayın.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="wishlist-view" class="hidden-section pt-28 pb-12 max-w-7xl mx-auto px-4 flex-grow min-h-[80vh]">
+        <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">
+            <i class="fa-solid fa-heart text-red-500"></i> İstek Listem
+        </h2>
+        <div id="wishlist-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+        <div id="wishlist-empty" class="text-center py-20 hidden-section">
+            <p class="text-xl text-gray-400">Listeniz şu an boş.</p>
+        </div>
+    </div>
+
+    <div id="detail-view" class="hidden-section pt-24 pb-12 max-w-6xl mx-auto px-4 flex-grow">
+        <button onclick="switchView('home')" class="mb-6 text-gray-400 hover:text-green-400 flex items-center gap-2 font-medium">
+            <i class="fa-solid fa-arrow-left"></i> Geri Dön
+        </button>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div class="lg:col-span-1">
+                <img id="detail-img" src="" class="w-full rounded-xl shadow-2xl border border-gray-700">
+                
+                <div class="mt-6 bg-gray-800 p-4 rounded-xl border border-gray-700 shadow-lg">
+                    <div class="flex justify-between items-center mb-4">
+                        <h4 class="text-sm font-bold text-gray-300">Fiyat Analizi</h4>
+                        <span class="text-xs bg-green-900 text-green-400 px-2 py-1 rounded">Son 6 Ay</span>
+                    </div>
+                    <canvas id="priceChart"></canvas>
+                    <p class="text-xs text-gray-500 mt-3 text-center">*Simülasyon verisi (Historical Low bazlı)</p>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2">
+                <div class="flex justify-between items-start">
+                    <h1 id="detail-title" class="text-4xl font-bold text-white mb-2">--</h1>
+                    <button id="detail-fav-btn" class="bg-gray-800 hover:bg-gray-700 p-3 rounded-full border border-gray-600 transition">
+                        <i class="fa-regular fa-heart text-xl text-white"></i>
+                    </button>
+                </div>
+                
+                <div class="flex items-end gap-3 mb-6">
+                    <div class="text-green-400 text-4xl font-extrabold" id="detail-price">--</div>
+                    <div class="text-gray-500 text-lg line-through mb-1" id="detail-normal-price"></div>
+                </div>
+
+                <div class="bg-gray-800/50 p-6 rounded-xl border border-gray-700 mb-8">
+                    <h3 class="font-bold text-white mb-4">Anlaşma Detayları</h3>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <p class="text-gray-500 text-xs">Metacritic Puanı</p>
+                            <p class="text-white font-bold" id="detail-score">--</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-500 text-xs">Tarihsel En Düşük</p>
+                            <p class="text-green-400 font-bold" id="detail-low">--</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-500 text-xs">Mağaza ID</p>
+                            <p class="text-white font-bold" id="detail-storeID">--</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-500 text-xs">Son Güncelleme</p>
+                            <p class="text-white font-bold">Şimdi</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <a id="detail-link" href="#" target="_blank" class="block w-full bg-green-600 hover:bg-green-500 text-white text-center font-bold py-4 rounded-xl transition shadow-lg shadow-green-900/50">
+                    MAĞAZAYA GİT <i class="fa-solid fa-arrow-up-right-from-square ml-2"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- API AYARLARI ---
+        // CheapShark Mağaza ID Eşleştirmesi (Popüler olanlar)
+        const storeMapping = {
+            "1": "Steam", "2": "GamersGate", "3": "GreenManGaming", "7": "GOG", 
+            "11": "Humble Store", "25": "Epic Games Store", "31": "Blizzard"
+        };
+        
+        let currentGames = []; // O anki arama sonuçları
+        let wishlist = JSON.parse(localStorage.getItem('wishlist')) || [];
+        let myChart = null; // Grafik objesini tutar
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateWishlistCounter();
+            // Enter tuşu ile arama
+            document.getElementById('searchInput').addEventListener('keypress', function (e) {
+                if (e.key === 'Enter') searchGames();
+            });
+        });
+
+        // 1. API'DEN OYUN ARAMA
+        async function searchGames() {
+            const query = document.getElementById('searchInput').value;
+            if(query.length < 2) { showToast("Lütfen en az 2 karakter girin.", "error"); return; }
+
+            toggleLoader(true);
+            
+            try {
+                // CheapShark API'sine istek atıyoruz
+                const response = await fetch(`https://www.cheapshark.com/api/1.0/games?title=${query}&limit=12`);
+                const data = await response.json();
+                
+                currentGames = data;
+                renderGrid('games-grid', data);
+                document.getElementById('result-count').innerText = `${data.length} sonuç bulundu`;
+            } catch (error) {
+                console.error(error);
+                showToast("Veri çekilirken hata oluştu.", "error");
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        // 2. OYUNLARI LİSTELEME (Grid)
+        function renderGrid(containerId, games) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = "";
+            
+            if(games.length === 0) {
+                container.innerHTML = '<div class="col-span-full text-center text-gray-500">Sonuç bulunamadı.</div>';
+                return;
+            }
+
+            games.forEach(game => {
+                // API'den gelen veriyi işle
+                const price = game.cheapest || "0.00";
+                const title = game.external;
+                const img = game.thumb;
+                const id = game.gameID;
+                
+                const isFav = wishlist.some(w => w.id === id);
+                const heartClass = isFav ? "fa-solid text-red-500" : "fa-regular text-white";
+
+                const card = `
+                <div class="bg-gray-800 rounded-xl overflow-hidden hover:shadow-2xl hover:shadow-green-900/10 transition duration-300 border border-gray-700 group relative h-full flex flex-col">
+                    <button onclick="toggleWishlist('${id}', '${title.replace(/'/g, "")}', '${img}', '${price}', event)" class="absolute top-3 right-3 z-10 bg-gray-900/80 p-2 rounded-full hover:bg-white hover:text-red-500 transition">
+                        <i class="${heartClass} text-lg"></i>
+                    </button>
+
+                    <div onclick="openDetail('${id}')" class="cursor-pointer flex-grow">
+                        <div class="relative h-48 w-full bg-gray-900">
+                             <img src="${img}" class="w-full h-full object-contain p-2 group-hover:scale-105 transition duration-500" onerror="this.src='https://via.placeholder.com/300x200?text=No+Image'">
+                        </div>
+                        <div class="p-4">
+                            <h3 class="font-bold text-lg mb-2 truncate text-white group-hover:text-green-400 transition">${title}</h3>
+                            <div class="flex items-center justify-between mt-2">
+                                <span class="text-green-400 text-xl font-extrabold">$${price}</span>
+                                <span class="text-xs bg-gray-700 px-2 py-1 rounded text-gray-300">Detay</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                `;
+                container.innerHTML += card;
+            });
+        }
+
+        // 3. DETAY SAYFASI VE GRAFİK OLUŞTURMA
+        async function openDetail(gameID) {
+            toggleLoader(true);
+            try {
+                // Detay verisi için ID ile sorgu (CheapShark 'deals' endpointi daha detaylıdır ama burada basit 'games' ID lookup yapıyoruz)
+                // Daha iyi veri için API'nin "Look up games by ID" özelliğini kullanacağız.
+                
+                const url = `https://www.cheapshark.com/api/1.0/games?id=${gameID}`;
+                const res = await fetch(url);
+                const data = await res.json();
+                
+                // En iyi deal'ı bulalım
+                const deals = data.deals;
+                // En ucuz olanı al (Genelde ilk sıradadır ama emin olalım)
+                const bestDeal = deals.sort((a,b) => parseFloat(a.price) - parseFloat(b.price))[0];
+                const info = data.info;
+
+                // UI Doldur
+                document.getElementById('detail-title').innerText = info.title;
+                document.getElementById('detail-img').src = info.thumb;
+                document.getElementById('detail-price').innerText = "$" + bestDeal.price;
+                document.getElementById('detail-normal-price').innerText = bestDeal.retailPrice > bestDeal.price ? "$" + bestDeal.retailPrice : "";
+                document.getElementById('detail-link').href = `https://www.cheapshark.com/redirect?dealID=${bestDeal.dealID}`;
+                
+                // Ekstra Bilgiler
+                document.getElementById('detail-storeID').innerText = storeMapping[bestDeal.storeID] || "Store #" + bestDeal.storeID;
+                document.getElementById('detail-low').innerText = data.cheapestPriceEver ? `$${data.cheapestPriceEver.price}` : "--";
+
+                // Metacritic Puanı Renklendirme (Varsayımsal, API vermiyorsa gizle)
+                // CheapShark bu endpointte metacritic vermeyebiliyor, varsa gösterelim.
+                document.getElementById('detail-score').innerText = "N/A"; 
+
+                // Favori butonu durumu
+                const btn = document.getElementById('detail-fav-btn');
+                const isFav = wishlist.some(w => w.id === gameID);
+                btn.innerHTML = isFav ? '<i class="fa-solid fa-heart text-xl text-red-500"></i>' : '<i class="fa-regular fa-heart text-xl text-white"></i>';
+                btn.onclick = () => toggleWishlist(gameID, info.title, info.thumb, bestDeal.price);
+
+                // GRAFİK ÇİZİMİ (CHART.JS)
+                renderPriceChart(parseFloat(bestDeal.price), parseFloat(data.cheapestPriceEver.price));
+
+                switchView('detail');
+
+            } catch (e) {
+                console.log(e);
+                showToast("Detaylar yüklenemedi.", "error");
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        function renderPriceChart(currentPrice, lowestPrice) {
+            const ctx = document.getElementById('priceChart').getContext('2d');
+            
+            // Eğer eski grafik varsa yok et
+            if(myChart) myChart.destroy();
+
+            // Simülasyon Verisi Oluşturma:
+            // API tarihsel veri array'i vermiyor, sadece en düşüğü veriyor.
+            // Biz de "En Düşük" ile "Şu Anki" arasında dalgalı bir grafik simüle edelim.
+            const labels = ['6 Ay Önce', '5 Ay Önce', '4 Ay Önce', '3 Ay Önce', '2 Ay Önce', 'Şimdi'];
+            const dataPoints = [
+                currentPrice * 1.2, 
+                lowestPrice * 1.1, 
+                lowestPrice, // Dip nokta
+                currentPrice * 0.9, 
+                currentPrice * 1.1, 
+                currentPrice
+            ];
+
+            myChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Fiyat ($)',
+                        data: dataPoints,
+                        borderColor: '#4ade80', // Tailwind green-400
+                        backgroundColor: 'rgba(74, 222, 128, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.4, // Eğri çizgiler
+                        fill: true,
+                        pointBackgroundColor: '#22c55e'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } }, // Lejantı gizle
+                    scales: {
+                        y: {
+                            grid: { color: '#374151' },
+                            ticks: { color: '#9ca3af' }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#9ca3af' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 4. ORTAK FONKSİYONLAR
+        function toggleWishlist(id, title, img, price, event) {
+            if(event) event.stopPropagation();
+            
+            const index = wishlist.findIndex(w => w.id === id);
+            
+            if (index === -1) {
+                wishlist.push({ id, title, img, price });
+                showToast("Favorilere eklendi!", "success");
+            } else {
+                wishlist.splice(index, 1);
+                showToast("Favorilerden çıkarıldı.", "info");
+            }
+            
+            localStorage.setItem('wishlist', JSON.stringify(wishlist));
+            updateWishlistCounter();
+            
+            // Sayfaları güncelle
+            if(document.getElementById('detail-view').style.display !== 'none') {
+                 const btn = document.getElementById('detail-fav-btn');
+                 const isFav = wishlist.some(w => w.id === id);
+                 btn.innerHTML = isFav ? '<i class="fa-solid fa-heart text-xl text-red-500"></i>' : '<i class="fa-regular fa-heart text-xl text-white"></i>';
+            }
+            if(!document.getElementById('wishlist-view').classList.contains('hidden-section')) {
+                renderWishlist();
+            }
+        }
+
+        function renderWishlist() {
+            const container = document.getElementById('wishlist-grid');
+            container.innerHTML = "";
+            
+            if(wishlist.length === 0) {
+                document.getElementById('wishlist-empty').classList.remove('hidden-section');
+                return;
+            }
+            
+            document.getElementById('wishlist-empty').classList.add('hidden-section');
+            
+            wishlist.forEach(game => {
+                 const card = `
+                <div class="bg-gray-800 rounded-xl overflow-hidden border border-gray-700 relative">
+                    <button onclick="toggleWishlist('${game.id}', null, null, null, event)" class="absolute top-3 right-3 bg-gray-900/80 p-2 rounded-full hover:bg-white hover:text-red-500 transition">
+                        <i class="fa-solid fa-heart text-red-500 text-lg"></i>
+                    </button>
+                    <div onclick="openDetail('${game.id}')" class="cursor-pointer">
+                        <div class="h-40 bg-gray-900 w-full"><img src="${game.img}" class="w-full h-full object-contain"></div>
+                        <div class="p-4">
+                            <h3 class="font-bold text-white truncate">${game.title}</h3>
+                            <p class="text-green-400 font-bold">$${game.price}</p>
+                        </div>
+                    </div>
+                </div>`;
+                container.innerHTML += card;
+            });
+        }
+
+        function updateWishlistCounter() {
+            const count = wishlist.length;
+            const badge = document.getElementById('wishlist-count');
+            badge.innerText = count;
+            badge.style.display = count > 0 ? 'block' : 'none';
+        }
+
+        function switchView(view) {
+            ['home', 'wishlist', 'detail'].forEach(v => document.getElementById(v+'-view').classList.add('hidden-section'));
+            document.getElementById(view+'-view').classList.remove('hidden-section');
+            window.scrollTo(0,0);
+            if(view === 'wishlist') renderWishlist();
+        }
+
+        function toggleLoader(show) {
+            const loader = document.getElementById('loading-overlay');
+            show ? loader.classList.remove('hidden-section') : loader.classList.add('hidden-section');
+        }
+
+        function showToast(msg, type) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const color = type === 'success' ? 'bg-green-600' : 'bg-red-600';
+            toast.className = `${color} text-white px-6 py-3 rounded-lg shadow-xl toast-enter`;
+            toast.innerHTML = `<span>${msg}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+    </script>
+</body>
+</html>
